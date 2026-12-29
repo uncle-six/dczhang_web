@@ -84,7 +84,15 @@ TTL visitor:ips:v1
 
 脚本被拦截、JavaScript 被禁用、请求失败或不执行脚本的爬虫访问，可能不会留下这类记录；它不是所有 HTTP 请求的完整访问日志。IP 只代表网络出口，无法确定具体个人或街道门牌。
 
-运行 `npm test` 检查 IP 来源验证、IPv6、跨站拒绝、元数据清理、数据库追加、前后台计时、累计阅读进度、页面缓存恢复、配置兼容与写入失败等行为；测试使用模拟存储与页面事件，不会请求生产数据库。`npm run build` 检查博客构建。`astro dev` / `astro preview` 只提供静态站点，不运行根目录下的 Vercel API，接口需在 Vercel 部署后验证。
+### 私有统计页
+
+`/stats` 把上述记录聚合为每日 PV / UV、热门页面（平均停留、平均进度）、来源域名、设备 / 浏览器 / 系统 / 语言分布和读完率（进度 ≥ 90% 的文章访问占比）。页面不进导航、不被搜索引擎收录。
+
+1. 在 Vercel 项目环境变量中设置 `STATS_TOKEN`（建议 `openssl rand -hex 32`），重新部署。未设置时 `/api/stats` 返回 503，统计页不可用。
+2. 打开 `/stats`，输入令牌。令牌只保存在当前标签页的 `sessionStorage`，关闭标签页即失效；页面上的"退出"按钮会立即清除。
+3. `/api/stats?days=7|30|90` 需要 `Authorization: Bearer <STATS_TOKEN>`，只返回聚合结果，不包含原始 IP 和 `visitId`；IP 仅在服务端用于统计独立访客数。接口一次最多扫描最近 20,000 条记录，超出时响应中 `truncated: true`，页面会提示仅统计最近部分。
+
+运行 `npm test` 检查 IP 来源验证、IPv6、跨站拒绝、元数据清理、数据库追加、前后台计时、累计阅读进度、页面缓存恢复、配置兼容、写入失败与统计聚合 / 令牌鉴权等行为；测试使用模拟存储与页面事件，不会请求生产数据库。`npm run build` 检查博客构建。`astro dev` / `astro preview` 只提供静态站点，不运行根目录下的 Vercel API，接口需在 Vercel 部署后验证。
 
 ## 部署到 Cloudflare Pages
 

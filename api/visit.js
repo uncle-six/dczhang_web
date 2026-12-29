@@ -1,5 +1,6 @@
 import { BlockList, isIP } from 'node:net';
 import { readVisitPayload, visitMetadata } from '../src/utils/visit-metadata.js';
+import { redisCommand, redisConfig } from '../src/utils/visit-storage.js';
 
 // Cloudflare's published proxy networks, checked on 2026-11-03:
 // https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6
@@ -49,35 +50,12 @@ function emptyResponse(status, headers = {}) {
 }
 
 async function saveVisit(record) {
-  // Keep complete URL/token pairs together when reusing existing integrations.
-  const pairs = [
-    ['VISITOR_IP_REDIS_REST_URL', 'VISITOR_IP_REDIS_REST_TOKEN'],
-    ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'],
-    ['KV_REST_API_URL', 'KV_REST_API_TOKEN'],
-    ['UPSTASH_REDIS_REST_KV_REST_API_URL', 'UPSTASH_REDIS_REST_KV_REST_API_TOKEN'],
-  ];
-  const pair = pairs.find(([url, token]) => process.env[url]?.trim() && process.env[token]?.trim());
-  if (!pair) return 'missing-config';
-
-  const url = process.env[pair[0]].trim();
-  const token = process.env[pair[1]].trim();
+  const config = redisConfig();
+  if (config.reason) return config.reason;
   try {
-    const endpoint = new URL(url);
-    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) return 'invalid-config';
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      // An append-only list: no expiration, truncation, or overwrite of old visits.
-      body: JSON.stringify(['LPUSH', 'visitor:ips:v1', JSON.stringify(record)]),
-      signal: AbortSignal.timeout(4000),
-      redirect: 'error',
-      cache: 'no-store',
-    });
-    const result = await response.json();
-    if (!response.ok || result.error || !Number.isSafeInteger(result.result) || result.result < 1) {
-      return 'write-failed';
-    }
+    // An append-only list: no expiration, truncation, or overwrite of old visits.
+    const result = await redisCommand(config.endpoint, config.token, ['LPUSH', 'visitor:ips:v1', JSON.stringify(record)]);
+    if (!Number.isSafeInteger(result) || result < 1) return 'write-failed';
     return 'redis';
   } catch {
     // Provider errors can contain secrets or personal data. Log a fixed reason only.

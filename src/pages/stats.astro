@@ -1,0 +1,439 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="访客统计 · 章徳川" description="私有访客统计页面" noindex>
+  <section class="stats-page">
+    <h1>访客统计</h1>
+    <p class="stats-note">私有页面：仅站长可见，需要访问令牌。数据为服务端聚合结果，不含访客 IP。</p>
+
+    <form class="stats-gate" id="stats-gate">
+      <label for="stats-token">访问令牌</label>
+      <div class="stats-gate-row">
+        <input id="stats-token" type="password" autocomplete="off" required />
+        <button type="submit">查看</button>
+      </div>
+      <p class="stats-error" id="stats-error" role="alert" hidden></p>
+    </form>
+
+    <div id="stats-body" hidden>
+      <div class="stats-toolbar">
+        <div class="stats-ranges" role="group" aria-label="统计范围">
+          <button type="button" data-days="7" aria-pressed="false">7 天</button>
+          <button type="button" data-days="30" aria-pressed="true">30 天</button>
+          <button type="button" data-days="90" aria-pressed="false">90 天</button>
+        </div>
+        <button type="button" id="stats-logout" class="stats-logout">退出</button>
+      </div>
+      <p class="stats-status" id="stats-status" aria-live="polite"></p>
+
+      <div class="stats-kpis" id="stats-kpis"></div>
+
+      <section class="stats-section">
+        <h2>每日访问量</h2>
+        <div class="stats-chart" id="stats-chart"></div>
+        <details class="stats-table-view">
+          <summary>表格视图</summary>
+          <div id="stats-daily-table"></div>
+        </details>
+      </section>
+
+      <section class="stats-section">
+        <h2>热门页面</h2>
+        <div id="stats-pages"></div>
+      </section>
+
+      <div class="stats-grid">
+        <section class="stats-section">
+          <h2>来源</h2>
+          <div id="stats-referrers"></div>
+        </section>
+        <section class="stats-section">
+          <h2>设备</h2>
+          <div id="stats-devices"></div>
+        </section>
+        <section class="stats-section">
+          <h2>浏览器</h2>
+          <div id="stats-browsers"></div>
+        </section>
+        <section class="stats-section">
+          <h2>系统</h2>
+          <div id="stats-systems"></div>
+        </section>
+        <section class="stats-section">
+          <h2>语言</h2>
+          <div id="stats-languages"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    const TOKEN_KEY = 'dc-stats-token';
+    const gate = document.querySelector<HTMLFormElement>('#stats-gate')!;
+    const tokenInput = document.querySelector<HTMLInputElement>('#stats-token')!;
+    const gateError = document.querySelector<HTMLElement>('#stats-error')!;
+    const body = document.querySelector<HTMLElement>('#stats-body')!;
+    const status = document.querySelector<HTMLElement>('#stats-status')!;
+    const chartBox = document.querySelector<HTMLElement>('#stats-chart')!;
+    const rangeButtons = [...document.querySelectorAll<HTMLButtonElement>('.stats-ranges button')];
+    let currentDays = 30;
+
+    const formatDuration = (seconds: number | null) => {
+      if (seconds === null) return '—';
+      if (seconds < 60) return `${seconds} 秒`;
+      return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`;
+    };
+
+    const element = (tag: string, className: string, text: string) => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      node.textContent = text;
+      return node;
+    };
+
+    const renderKpis = (totals: {
+      pageviews: number; visitors: number;
+      avgDurationSeconds: number | null; readCompletionRate: number | null;
+    }) => {
+      const box = document.querySelector('#stats-kpis')!;
+      box.replaceChildren();
+      const tiles: [string, string][] = [
+        ['页面访问', String(totals.pageviews)],
+        ['独立访客', String(totals.visitors)],
+        ['平均停留', formatDuration(totals.avgDurationSeconds)],
+        ['读完率（进度 ≥ 90%）', totals.readCompletionRate === null ? '—' : `${Math.round(totals.readCompletionRate * 100)}%`],
+      ];
+      for (const [label, value] of tiles) {
+        const tile = element('div', 'stats-kpi', '');
+        tile.append(element('p', 'stats-kpi-label', label), element('p', 'stats-kpi-value', value));
+        box.append(tile);
+      }
+    };
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svgEl = (name: string, attrs: Record<string, string | number>) => {
+      const node = document.createElementNS(svgNS, name);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+      return node;
+    };
+
+    type DailyPoint = { date: string; pageviews: number; visitors: number };
+
+    const renderDailyChart = (daily: DailyPoint[]) => {
+      chartBox.replaceChildren();
+      const W = 720; const H = 230;
+      const margin = { top: 16, right: 8, bottom: 26, left: 40 };
+      const plotW = W - margin.left - margin.right;
+      const plotH = H - margin.top - margin.bottom;
+      const maxPV = Math.max(1, ...daily.map((day) => day.pageviews));
+      // Clean axis ceiling: 1 / 2 / 5 × 10^k above the data max.
+      const magnitude = 10 ** Math.floor(Math.log10(maxPV));
+      const niceMax = [1, 2, 5, 10].map((step) => step * magnitude).find((value) => value >= maxPV) ?? maxPV;
+      const y = (value: number) => margin.top + plotH - (value / niceMax) * plotH;
+
+      const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
+      svg.setAttribute('aria-label', `最近 ${daily.length} 天每日页面访问量柱状图，完整数据见下方表格视图`);
+      svg.classList.add('stats-chart-svg');
+
+      for (const tick of [0, niceMax / 2, niceMax]) {
+        svg.append(svgEl('line', {
+          x1: margin.left, x2: W - margin.right, y1: y(tick), y2: y(tick),
+          class: tick === 0 ? 'stats-baseline' : 'stats-grid',
+        }));
+        const label = svgEl('text', { x: margin.left - 6, y: y(tick) + 3.5, 'text-anchor': 'end', class: 'stats-tick' });
+        label.textContent = String(tick);
+        svg.append(label);
+      }
+
+      const band = plotW / daily.length;
+      const barW = Math.min(24, Math.max(2, band - 2)); // 2px surface gap between neighbors
+      const peakIndex = daily.reduce((best, day, index) => day.pageviews > daily[best].pageviews ? index : best, 0);
+      const tooltip = element('div', 'stats-tooltip', '');
+      tooltip.hidden = true;
+
+      const showTooltip = (index: number, clientX: number | null) => {
+        const day = daily[index];
+        tooltip.replaceChildren(
+          element('strong', '', day.date),
+          element('span', '', `访问 ${day.pageviews} · 访客 ${day.visitors}`),
+        );
+        tooltip.hidden = false;
+        const boxRect = chartBox.getBoundingClientRect();
+        const scale = boxRect.width / W;
+        const anchor = clientX === null
+          ? (margin.left + band * index + band / 2) * scale
+          : clientX - boxRect.left;
+        const left = Math.max(4, Math.min(anchor - tooltip.offsetWidth / 2, boxRect.width - tooltip.offsetWidth - 4));
+        tooltip.style.left = `${left}px`;
+        tooltip.style.top = `${Math.max(0, y(day.pageviews) * scale - tooltip.offsetHeight - 8)}px`;
+      };
+      const hideTooltip = () => { tooltip.hidden = true; };
+
+      daily.forEach((day, index) => {
+        const x = margin.left + band * index + (band - barW) / 2;
+        if (day.pageviews > 0) {
+          const top = y(day.pageviews);
+          const base = y(0);
+          const r = Math.min(4, barW / 2, base - top);
+          // 4px rounded data-end, square at the baseline.
+          svg.append(svgEl('path', {
+            d: `M ${x} ${base} L ${x} ${top + r} Q ${x} ${top} ${x + r} ${top} L ${x + barW - r} ${top} Q ${x + barW} ${top} ${x + barW} ${top + r} L ${x + barW} ${base} Z`,
+            class: 'stats-bar',
+          }));
+        }
+        if (index === peakIndex && day.pageviews > 0) {
+          const cap = svgEl('text', {
+            x: x + barW / 2, y: y(day.pageviews) - 5, 'text-anchor': 'middle', class: 'stats-peak',
+          });
+          cap.textContent = String(day.pageviews);
+          svg.append(cap);
+        }
+        // Hit target spans the whole band, taller and wider than the mark.
+        const hit = svgEl('rect', {
+          x: margin.left + band * index, y: margin.top, width: band, height: plotH,
+          fill: 'transparent', tabindex: 0,
+          'aria-label': `${day.date}：访问 ${day.pageviews}，访客 ${day.visitors}`,
+        });
+        hit.addEventListener('pointerenter', (event) => showTooltip(index, (event as PointerEvent).clientX));
+        hit.addEventListener('pointermove', (event) => showTooltip(index, (event as PointerEvent).clientX));
+        hit.addEventListener('pointerleave', hideTooltip);
+        hit.addEventListener('focus', () => showTooltip(index, null));
+        hit.addEventListener('blur', hideTooltip);
+        svg.append(hit);
+      });
+
+      // Sparse date labels: first, middle, last — the tooltip and table carry the rest.
+      for (const index of new Set([0, Math.floor((daily.length - 1) / 2), daily.length - 1])) {
+        const label = svgEl('text', {
+          x: margin.left + band * index + band / 2, y: H - 8,
+          'text-anchor': index === 0 ? 'start' : index === daily.length - 1 ? 'end' : 'middle',
+          class: 'stats-tick',
+        });
+        label.textContent = daily[index].date.slice(5);
+        svg.append(label);
+      }
+
+      chartBox.append(svg, tooltip);
+
+      const tableBox = document.querySelector('#stats-daily-table')!;
+      tableBox.replaceChildren();
+      const table = element('table', 'stats-table', '');
+      const thead = element('thead', '', '');
+      const headRow = element('tr', '', '');
+      for (const title of ['日期', '页面访问', '独立访客']) headRow.append(element('th', '', title));
+      thead.append(headRow);
+      const tbody = element('tbody', '', '');
+      for (const day of daily) {
+        const row = element('tr', '', '');
+        for (const value of [day.date, String(day.pageviews), String(day.visitors)]) row.append(element('td', '', value));
+        tbody.append(row);
+      }
+      table.append(thead, tbody);
+      tableBox.append(table);
+    };
+
+    const renderPages = (pages: {
+      path: string; pageviews: number; visitors: number;
+      avgDurationSeconds: number | null; avgScrollPercent: number | null;
+    }[]) => {
+      const box = document.querySelector('#stats-pages')!;
+      box.replaceChildren();
+      if (!pages.length) {
+        box.append(element('p', 'stats-empty', '这段时间还没有访问记录。'));
+        return;
+      }
+      const table = element('table', 'stats-table', '');
+      const thead = element('thead', '', '');
+      const headRow = element('tr', '', '');
+      for (const title of ['页面', '访问', '访客', '平均停留', '平均进度']) headRow.append(element('th', '', title));
+      thead.append(headRow);
+      const tbody = element('tbody', '', '');
+      for (const page of pages) {
+        const row = element('tr', '', '');
+        row.append(
+          element('td', 'stats-path', page.path),
+          element('td', '', String(page.pageviews)),
+          element('td', '', String(page.visitors)),
+          element('td', '', formatDuration(page.avgDurationSeconds)),
+          element('td', '', page.avgScrollPercent === null ? '—' : `${page.avgScrollPercent}%`),
+        );
+        tbody.append(row);
+      }
+      table.append(thead, tbody);
+      box.append(table);
+    };
+
+    // Ranked share list: one hue, name + bar + count per row; the whole is the row set's total.
+    const renderShares = (selector: string, items: { name: string; count: number }[]) => {
+      const box = document.querySelector(selector)!;
+      box.replaceChildren();
+      if (!items.length) {
+        box.append(element('p', 'stats-empty', '暂无数据。'));
+        return;
+      }
+      const total = items.reduce((sum, item) => sum + item.count, 0);
+      const max = Math.max(...items.map((item) => item.count));
+      const list = element('div', 'stats-shares', '');
+      for (const item of items) {
+        const row = element('div', 'stats-share', '');
+        const track = element('div', 'stats-share-track', '');
+        const fill = element('div', 'stats-share-fill', '');
+        fill.style.width = `${(item.count / max) * 100}%`;
+        track.append(fill);
+        row.append(
+          element('span', 'stats-share-name', item.name),
+          track,
+          element('span', 'stats-share-count', `${item.count} · ${Math.round((item.count / total) * 100)}%`),
+        );
+        list.append(row);
+      }
+      box.append(list);
+    };
+
+    const showGate = (message: string) => {
+      body.hidden = true;
+      gate.hidden = false;
+      gateError.hidden = !message;
+      gateError.textContent = message;
+      if (!message) tokenInput.focus();
+    };
+
+    const load = async (days: number) => {
+      const token = sessionStorage.getItem(TOKEN_KEY);
+      if (!token) { showGate(''); return; }
+      currentDays = days;
+      for (const button of rangeButtons) {
+        button.setAttribute('aria-pressed', String(Number(button.dataset.days) === days));
+      }
+      status.textContent = '正在载入统计…';
+      let response: Response;
+      try {
+        response = await fetch(`/api/stats?days=${days}`, {
+          headers: { authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+      } catch {
+        status.textContent = '网络错误，暂时无法载入统计。';
+        return;
+      }
+      if (response.status === 401) {
+        sessionStorage.removeItem(TOKEN_KEY);
+        showGate('令牌无效，请重新输入。');
+        return;
+      }
+      if (!response.ok) {
+        status.textContent = response.status === 503
+          ? '统计服务未配置或存储暂时不可用（检查 STATS_TOKEN 与 Redis 环境变量）。'
+          : `载入失败（HTTP ${response.status}）。`;
+        return;
+      }
+      const data = await response.json();
+      gate.hidden = true;
+      body.hidden = false;
+      status.textContent = `最近 ${data.days} 天 · 扫描 ${data.scanned} 条记录`
+        + (data.truncated ? ' · 记录超过扫描上限，仅统计最近部分' : '');
+      renderKpis(data.totals);
+      renderDailyChart(data.daily);
+      renderPages(data.topPages);
+      renderShares('#stats-referrers', data.referrers);
+      renderShares('#stats-devices', data.devices);
+      renderShares('#stats-browsers', data.browsers);
+      renderShares('#stats-systems', data.systems);
+      renderShares('#stats-languages', data.languages);
+    };
+
+    gate.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const token = tokenInput.value.trim();
+      if (!token) return;
+      sessionStorage.setItem(TOKEN_KEY, token);
+      tokenInput.value = '';
+      gateError.hidden = true;
+      void load(currentDays);
+    });
+
+    for (const button of rangeButtons) {
+      button.addEventListener('click', () => void load(Number(button.dataset.days)));
+    }
+
+    document.querySelector('#stats-logout')!.addEventListener('click', () => {
+      sessionStorage.removeItem(TOKEN_KEY);
+      showGate('');
+    });
+
+    if (sessionStorage.getItem(TOKEN_KEY)) void load(currentDays);
+  </script>
+</BaseLayout>
+
+<style>
+  .stats-page { padding-top: 2rem; }
+  .stats-page h1 { font-size: 1.9rem; font-weight: 600; letter-spacing: -.03em; margin: 0 0 .5rem; }
+  .stats-note { color: var(--muted); font: .85rem/1.7 ui-sans-serif, system-ui, sans-serif; margin: 0 0 1.8rem; }
+
+  .stats-gate { border: 1px solid var(--line); max-width: 26rem; padding: 1.4rem; }
+  .stats-gate label { display: block; font: .8rem ui-sans-serif, system-ui, sans-serif; margin-bottom: .6rem; }
+  .stats-gate-row { display: flex; gap: .6rem; }
+  .stats-gate input {
+    background: transparent; border: 1px solid var(--line); color: var(--ink);
+    flex: 1; font: .95rem ui-sans-serif, system-ui, sans-serif; min-width: 0; padding: .55rem .7rem;
+  }
+  .stats-gate input:focus-visible { border-color: var(--accent); outline: none; }
+  .stats-gate button, .stats-ranges button, .stats-logout {
+    background: transparent; border: 1px solid var(--line); color: var(--ink); cursor: pointer;
+    font: .85rem ui-sans-serif, system-ui, sans-serif; padding: .55rem .95rem;
+  }
+  .stats-gate button[type='submit'] { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+  .stats-gate button:hover, .stats-ranges button:hover, .stats-logout:hover { border-color: var(--accent); color: var(--accent); }
+  .stats-gate button[type='submit']:hover { color: var(--paper); filter: brightness(.9); }
+  .stats-error { color: #b3402e; font: .8rem ui-sans-serif, system-ui, sans-serif; margin: .7rem 0 0; }
+
+  .stats-toolbar { align-items: center; display: flex; justify-content: space-between; margin-bottom: .8rem; }
+  .stats-ranges { display: flex; gap: .5rem; }
+  .stats-ranges button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .stats-status { color: var(--muted); font: .8rem ui-sans-serif, system-ui, sans-serif; margin: 0 0 1.4rem; }
+
+  .stats-kpis { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 2.2rem; }
+  .stats-kpi { border: 1px solid var(--line); padding: 1rem 1.1rem; }
+  .stats-kpi-label { color: var(--muted); font: .76rem ui-sans-serif, system-ui, sans-serif; margin: 0 0 .45rem; }
+  .stats-kpi-value { font: 600 1.55rem/1.1 ui-sans-serif, system-ui, sans-serif; letter-spacing: -.02em; margin: 0; }
+
+  .stats-section { margin-bottom: 2.2rem; }
+  .stats-section h2 { font-size: 1.15rem; font-weight: 600; letter-spacing: -.02em; margin: 0 0 .9rem; }
+  .stats-grid { display: grid; gap: 0 2.5rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+
+  .stats-chart { position: relative; }
+  .stats-chart-svg { display: block; height: auto; width: 100%; }
+  .stats-chart-svg .stats-grid { stroke: var(--line); stroke-width: 1; }
+  .stats-chart-svg .stats-baseline { stroke: var(--muted); stroke-width: 1; }
+  .stats-chart-svg .stats-bar { fill: var(--accent); }
+  .stats-chart-svg .stats-tick { fill: var(--muted); font: 10.5px ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  .stats-chart-svg .stats-peak { fill: var(--ink); font: 600 11px ui-sans-serif, system-ui, sans-serif; }
+  .stats-chart-svg rect[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .stats-tooltip {
+    background: var(--ink); box-shadow: 0 8px 24px rgb(32 34 31 / 18%); color: var(--paper);
+    display: flex; flex-direction: column; font: .75rem/1.5 ui-sans-serif, system-ui, sans-serif;
+    gap: .1rem; padding: .5rem .7rem; pointer-events: none; position: absolute; white-space: nowrap; z-index: 5;
+  }
+  .stats-table-view { margin-top: .8rem; }
+  .stats-table-view summary { color: var(--muted); cursor: pointer; font: .8rem ui-sans-serif, system-ui, sans-serif; }
+
+  .stats-table { border-collapse: collapse; font: .84rem ui-sans-serif, system-ui, sans-serif; width: 100%; }
+  .stats-table th { color: var(--muted); font-weight: 500; padding: .45rem .6rem .45rem 0; text-align: left; }
+  .stats-table td { border-top: 1px solid var(--line); padding: .55rem .6rem .55rem 0; vertical-align: top; }
+  .stats-table th:not(:first-child), .stats-table td:not(:first-child) { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .stats-path { overflow-wrap: anywhere; }
+
+  .stats-shares { display: flex; flex-direction: column; gap: .55rem; }
+  .stats-share { align-items: center; display: grid; gap: .7rem; grid-template-columns: minmax(4.5rem, auto) 1fr auto; }
+  .stats-share-name { font: .82rem ui-sans-serif, system-ui, sans-serif; overflow-wrap: anywhere; }
+  .stats-share-track { background: color-mix(in srgb, var(--accent) 14%, var(--paper)); height: 8px; }
+  .stats-share-fill { background: var(--accent); height: 100%; }
+  .stats-share-count { color: var(--muted); font: .78rem ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stats-empty { color: var(--muted); font: .84rem ui-sans-serif, system-ui, sans-serif; }
+
+  @media (max-width: 500px) {
+    .stats-kpis { grid-template-columns: repeat(2, 1fr); }
+    .stats-share { grid-template-columns: minmax(3.5rem, auto) 1fr auto; }
+  }
+</style>
