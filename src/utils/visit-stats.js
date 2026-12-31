@@ -4,6 +4,29 @@
 
 const DAY_MS = 86400000;
 const TOP_LIMIT = 10;
+const GEO_FIELDS = ['country', 'province', 'city', 'isp'];
+
+function cleanGeo(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const geo = {};
+  for (const field of GEO_FIELDS) {
+    if (typeof value[field] === 'string' && value[field]) geo[field] = value[field];
+  }
+  return Object.keys(geo).length ? geo : null;
+}
+
+// Display name for the location list: "广东省 深圳市", "北京市" (province and
+// city are often identical for municipalities), or "United States California
+// Miami". The country is omitted for domestic visitors to keep labels short.
+function placeName(geo) {
+  if (!geo) return null;
+  const parts = [geo.country === '中国' ? null : geo.country, geo.province, geo.city];
+  const unique = [];
+  for (const part of parts) {
+    if (part && !unique.includes(part)) unique.push(part);
+  }
+  return unique.length ? unique.join(' ') : null;
+}
 
 function average(values) {
   return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
@@ -51,7 +74,7 @@ export function summarizeVisits(records, { days = 30, now = Date.now(), timeZone
     if (!visit) {
       visit = {
         at, path: null, referrer: null, browser: 'Unknown', os: 'Unknown',
-        device: 'unknown', language: null, durationSeconds: 0, scrollPercent: null, ip: null,
+        device: 'unknown', language: null, durationSeconds: 0, scrollPercent: null, ip: null, geo: null,
       };
       visits.set(key, visit);
     }
@@ -64,6 +87,7 @@ export function summarizeVisits(records, { days = 30, now = Date.now(), timeZone
     }
     if (typeof record.language === 'string' && record.language) visit.language = record.language;
     if (typeof record.ip === 'string' && record.ip) visit.ip = record.ip;
+    if (record.geo) visit.geo = cleanGeo(record.geo) ?? visit.geo;
     if (Number.isFinite(record.durationSeconds)) {
       visit.durationSeconds = Math.max(visit.durationSeconds, record.durationSeconds);
     }
@@ -78,6 +102,8 @@ export function summarizeVisits(records, { days = 30, now = Date.now(), timeZone
   const browsers = new Map();
   const systems = new Map();
   const languages = new Map();
+  const locations = new Map();
+  const isps = new Map();
   let completed = 0;
   let articleVisits = 0;
 
@@ -111,6 +137,10 @@ export function summarizeVisits(records, { days = 30, now = Date.now(), timeZone
     systems.set(visit.os, (systems.get(visit.os) ?? 0) + 1);
     const language = visit.language ?? '(unknown)';
     languages.set(language, (languages.get(language) ?? 0) + 1);
+    const location = placeName(visit.geo) ?? '(unknown)';
+    locations.set(location, (locations.get(location) ?? 0) + 1);
+    const isp = visit.geo?.isp ?? '(unknown)';
+    isps.set(isp, (isps.get(isp) ?? 0) + 1);
   }
 
   // Fill every day in the window so quiet days render as zero instead of vanishing.
@@ -152,5 +182,7 @@ export function summarizeVisits(records, { days = 30, now = Date.now(), timeZone
     browsers: ranked(browsers),
     systems: ranked(systems),
     languages: ranked(languages),
+    locations: ranked(locations),
+    isps: ranked(isps),
   };
 }

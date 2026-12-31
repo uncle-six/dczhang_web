@@ -319,3 +319,25 @@ test('enforces the actual body-size limit even without Content-Length', async ()
   assert.equal((await POST(request({ 'content-length': '5000' }, { body: '{}' }))).status, 413);
   assert.equal(writes.length, 0);
 });
+
+test('attaches server-side IP geolocation to page views but not engagement updates', async () => {
+  const headers = { 'x-vercel-forwarded-for': '120.24.78.68' };
+  assert.equal((await POST(request(headers, { body: JSON.stringify(details()) }))).status, 204);
+  const pageview = JSON.parse(JSON.parse(writes[0].options.body)[2]);
+  assert.deepEqual(pageview.geo, { country: '中国', province: '广东省', city: '深圳市', isp: '阿里' });
+
+  assert.equal((await POST(request(headers, {
+    body: JSON.stringify(details({ type: 'engagement', durationSeconds: 30 })),
+  }))).status, 204);
+  const engagement = JSON.parse(JSON.parse(writes[1].options.body)[2]);
+  assert.equal(engagement.geo, undefined);
+});
+
+test('ignores client-supplied location fields', async () => {
+  await POST(request({ 'x-vercel-forwarded-for': '120.24.78.68' }, {
+    body: JSON.stringify(details({ geo: { province: '火星省' }, city: '假城市' })),
+  }));
+  const record = JSON.parse(JSON.parse(writes[0].options.body)[2]);
+  assert.deepEqual(record.geo, { country: '中国', province: '广东省', city: '深圳市', isp: '阿里' });
+  assert.equal(record.city, undefined);
+});

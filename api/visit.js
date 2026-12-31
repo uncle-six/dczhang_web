@@ -1,4 +1,5 @@
 import { BlockList, isIP } from 'node:net';
+import { lookupGeo } from '../src/utils/visit-geo.js';
 import { readVisitPayload, visitMetadata } from '../src/utils/visit-metadata.js';
 import { redisCommand, redisConfig } from '../src/utils/visit-storage.js';
 
@@ -89,7 +90,14 @@ export async function POST(request) {
   } catch (error) {
     return emptyResponse(error.status === 413 ? 413 : 400);
   }
-  const record = { event: 'visitor-ip', at: new Date().toISOString(), ip, ...metadata };
+  // Locate each visit once, on its page-view record; engagement updates reuse
+  // the same visitId and inherit the location when aggregated.
+  const geo = metadata.event === 'visitor-engagement' ? null : await lookupGeo(ip);
+  const record = {
+    event: 'visitor-ip', at: new Date().toISOString(), ip,
+    ...(geo ? { geo } : {}),
+    ...metadata,
+  };
   const storage = await saveVisit(record);
   // Retain a private diagnostic copy, including when the database is unavailable.
   console.info(JSON.stringify(record));

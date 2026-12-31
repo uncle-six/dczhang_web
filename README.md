@@ -44,10 +44,13 @@ tags: [随笔]
 | `language` | 浏览器语言，如 `zh-CN`；无效或缺失时为 `null` |
 | `durationSeconds` | 此页面实例累计的前台可见停留秒数，切到后台暂停计时，最多记录 86400 秒 |
 | `scrollPercent` | 本次访问看到的文章正文最深位置（0–100）；非文章页面为 `null`，并不代表实际读完 |
+| `geo` | 由服务端根据 IP 用离线 ip2region 库推断的位置，含 `country` / `province` / `city` / `isp` 中的部分字段；仅记录在 `visitor-pageview` 上，无法定位时省略。精度为市级，不提供街道信息 |
 
 不读取 GPS，不请求精确定位权限，不收集姓名、手机号等身份信息；不设置 Cookie、不使用 localStorage，也不把页面访问 ID 用于跨页面识别个人。上报请求通过 `fetch(..., { keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer' })` 发出。浏览器、系统、设备类型、语言和滚动进度可能受伪造、浏览器设置或环境影响，均作参考。
 
 页面访问先立即记一条 `visitor-pageview`；前台停留期间每 30 秒，以及切到后台或离开页面时，追加一条有变化的 `visitor-engagement`。更新中的停留时间与进度均为累计值：**按 `visitId` 查看最大累计值，不要把各条更新的秒数相加，也不要将更新条数算作访问人数。**浏览器强制退出、断网等情况可能丢失最后的更新；前台可见时间也不等于真实阅读时间。页面从前进后退缓存恢复后继续使用原来的访问 ID，避免重复记一次页面访问。
+
+地理位置使用 `data/` 下的 `ip2region_v4.xdb`（约 11 MB）和 `ip2region_v6.xdb`（约 36 MB），通过 `ip2region.js` 在服务端离线查询，访客 IP 不发送给任何第三方，也不需要 API Key。查询库只提供国家 / 省 / 市 / 运营商，**没有区县和街道级数据**；IP 定位本身通常也只到市级。`data/` 中的文件来自 npm 包 `ip2region@4.0.1` 自带的数据库（上游 `lionsoul2014/ip2region`，许可证见 `data/LICENSE.ip2region.md`）。文件缺失或查询失败时，访问记录照常保存，只是没有 `geo` 字段。
 
 ### 连接长期存储
 

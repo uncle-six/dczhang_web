@@ -94,6 +94,30 @@ test('ranks pages, referrers, and client families; direct visits are labeled', (
   assert.equal(summary.totals.readCompletionRate, 0);
 });
 
+test('aggregates IP-derived locations and ISPs with readable place names', () => {
+  const summary = summarizeVisits([
+    record({ visitId: 'a3669714-221b-453c-9688-4ab17d2233c1', geo: { country: '中国', province: '广东省', city: '深圳市', isp: '阿里' } }),
+    record({ visitId: 'a3669714-221b-453c-9688-4ab17d2233c2', geo: { country: '中国', province: '北京市', city: '北京市', isp: '腾讯' } }),
+    record({ visitId: 'a3669714-221b-453c-9688-4ab17d2233c3', geo: { country: 'United States', province: 'California', city: 'Miami', isp: 'Google LLC' } }),
+    record({ visitId: 'a3669714-221b-453c-9688-4ab17d2233c4', geo: { country: '中国', province: '广东省', city: '深圳市', isp: '电信' } }),
+    record({ visitId: 'a3669714-221b-453c-9688-4ab17d2233c5' }),
+    record({ visitId: 'a3669714-221b-453c-9688-4ab17d2233c6', geo: 'not-an-object' }),
+  ], { now: NOW });
+  assert.deepEqual(Object.fromEntries(summary.locations.map(({ name, count }) => [name, count])), {
+    '广东省 深圳市': 2,
+    '(unknown)': 2,
+    '北京市': 1,
+    'United States California Miami': 1,
+  });
+  assert.deepEqual(Object.fromEntries(summary.isps.map(({ name, count }) => [name, count])), {
+    '(unknown)': 2,
+    '阿里': 1,
+    '腾讯': 1,
+    'Google LLC': 1,
+    '电信': 1,
+  });
+});
+
 test('reports null averages and completion rate when there are no visits', () => {
   const summary = summarizeVisits([], { now: NOW });
   assert.equal(summary.totals.pageviews, 0);

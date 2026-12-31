@@ -45,6 +45,15 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
       <div class="stats-grid">
         <section class="stats-section">
+          <h2>地区</h2>
+          <p class="stats-note stats-section-note">根据访客 IP 离线推断，通常为市级，不提供街道信息。</p>
+          <div id="stats-locations"></div>
+        </section>
+        <section class="stats-section">
+          <h2>运营商</h2>
+          <div id="stats-isps"></div>
+        </section>
+        <section class="stats-section">
           <h2>来源</h2>
           <div id="stats-referrers"></div>
         </section>
@@ -336,6 +345,8 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       renderKpis(data.totals);
       renderDailyChart(data.daily);
       renderPages(data.topPages);
+      renderShares('#stats-locations', data.locations ?? []);
+      renderShares('#stats-isps', data.isps ?? []);
       renderShares('#stats-referrers', data.referrers);
       renderShares('#stats-devices', data.devices);
       renderShares('#stats-browsers', data.browsers);
@@ -400,6 +411,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
   .stats-section { margin-bottom: 2.2rem; }
   .stats-section h2 { font-size: 1.15rem; font-weight: 600; letter-spacing: -.02em; margin: 0 0 .9rem; }
+  .stats-section-note { margin: -.5rem 0 .8rem; }
   .stats-grid { display: grid; gap: 0 2.5rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 
   .stats-chart { position: relative; }
