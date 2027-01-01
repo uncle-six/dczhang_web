@@ -4,8 +4,11 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
 <BaseLayout title="访客统计 · 章徳川" description="私有访客统计页面" noindex>
   <section class="stats-page">
-    <h1>访客统计</h1>
-    <p class="stats-note">私有页面：仅站长可见，需要访问令牌。数据为服务端聚合结果，不含访客 IP。</p>
+    <header class="stats-head">
+      <p class="stats-eyebrow">Private · 仅站长可见</p>
+      <h1>访客统计</h1>
+      <p class="stats-note">数据为服务端聚合结果，不含访客 IP。地理位置由 IP 离线推断，精度通常到市级。</p>
+    </header>
 
     <form class="stats-gate" id="stats-gate">
       <label for="stats-token">访问令牌</label>
@@ -30,7 +33,9 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       <div class="stats-kpis" id="stats-kpis"></div>
 
       <section class="stats-section">
-        <h2>每日访问量</h2>
+        <div class="stats-section-head">
+          <h2>每日访问量</h2>
+        </div>
         <div class="stats-chart" id="stats-chart"></div>
         <details class="stats-table-view">
           <summary>表格视图</summary>
@@ -39,38 +44,54 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       </section>
 
       <section class="stats-section">
-        <h2>热门页面</h2>
+        <div class="stats-section-head">
+          <h2>热门页面</h2>
+        </div>
         <div id="stats-pages"></div>
       </section>
 
       <div class="stats-grid">
         <section class="stats-section">
-          <h2>地区</h2>
-          <p class="stats-note stats-section-note">根据访客 IP 离线推断，通常为市级，不提供街道信息。</p>
+          <div class="stats-section-head">
+            <h2>地区</h2>
+            <p class="stats-hint">IP 推断，市级精度</p>
+          </div>
           <div id="stats-locations"></div>
         </section>
         <section class="stats-section">
-          <h2>运营商</h2>
+          <div class="stats-section-head">
+            <h2>运营商</h2>
+          </div>
           <div id="stats-isps"></div>
         </section>
         <section class="stats-section">
-          <h2>来源</h2>
+          <div class="stats-section-head">
+            <h2>来源</h2>
+          </div>
           <div id="stats-referrers"></div>
         </section>
         <section class="stats-section">
-          <h2>设备</h2>
+          <div class="stats-section-head">
+            <h2>设备</h2>
+          </div>
           <div id="stats-devices"></div>
         </section>
         <section class="stats-section">
-          <h2>浏览器</h2>
+          <div class="stats-section-head">
+            <h2>浏览器</h2>
+          </div>
           <div id="stats-browsers"></div>
         </section>
         <section class="stats-section">
-          <h2>系统</h2>
+          <div class="stats-section-head">
+            <h2>系统</h2>
+          </div>
           <div id="stats-systems"></div>
         </section>
         <section class="stats-section">
-          <h2>语言</h2>
+          <div class="stats-section-head">
+            <h2>语言</h2>
+          </div>
           <div id="stats-languages"></div>
         </section>
       </div>
@@ -87,6 +108,8 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     const chartBox = document.querySelector<HTMLElement>('#stats-chart')!;
     const rangeButtons = [...document.querySelectorAll<HTMLButtonElement>('.stats-ranges button')];
     let currentDays = 30;
+
+    const displayName = (name: string) => (name === '(unknown)' ? '未知' : name);
 
     const formatDuration = (seconds: number | null) => {
       if (seconds === null) return '—';
@@ -107,15 +130,19 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     }) => {
       const box = document.querySelector('#stats-kpis')!;
       box.replaceChildren();
-      const tiles: [string, string][] = [
-        ['页面访问', String(totals.pageviews)],
-        ['独立访客', String(totals.visitors)],
-        ['平均停留', formatDuration(totals.avgDurationSeconds)],
-        ['读完率（进度 ≥ 90%）', totals.readCompletionRate === null ? '—' : `${Math.round(totals.readCompletionRate * 100)}%`],
+      const tiles: [string, string, string][] = [
+        ['页面访问', String(totals.pageviews), '次'],
+        ['独立访客', String(totals.visitors), '人'],
+        ['平均停留', formatDuration(totals.avgDurationSeconds), ''],
+        ['读完率', totals.readCompletionRate === null ? '—' : `${Math.round(totals.readCompletionRate * 100)}%`, '进度 ≥ 90%'],
       ];
-      for (const [label, value] of tiles) {
+      for (const [label, value, suffix] of tiles) {
         const tile = element('div', 'stats-kpi', '');
-        tile.append(element('p', 'stats-kpi-label', label), element('p', 'stats-kpi-value', value));
+        tile.append(
+          element('p', 'stats-kpi-label', label),
+          element('p', 'stats-kpi-value', value),
+        );
+        if (suffix) tile.append(element('p', 'stats-kpi-suffix', suffix));
         box.append(tile);
       }
     };
@@ -131,8 +158,8 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
     const renderDailyChart = (daily: DailyPoint[]) => {
       chartBox.replaceChildren();
-      const W = 720; const H = 230;
-      const margin = { top: 16, right: 8, bottom: 26, left: 40 };
+      const W = 960; const H = 260;
+      const margin = { top: 18, right: 4, bottom: 28, left: 44 };
       const plotW = W - margin.left - margin.right;
       const plotH = H - margin.top - margin.bottom;
       const maxPV = Math.max(1, ...daily.map((day) => day.pageviews));
@@ -142,7 +169,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       const y = (value: number) => margin.top + plotH - (value / niceMax) * plotH;
 
       const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img' });
-      svg.setAttribute('aria-label', `最近 ${daily.length} 天每日页面访问量柱状图，完整数据见下方表格视图`);
+      svg.setAttribute('aria-label', `最近 ${daily.length} 天每日页面访问量柱状图，完整数据见表格视图`);
       svg.classList.add('stats-chart-svg');
 
       for (const tick of [0, niceMax / 2, niceMax]) {
@@ -150,13 +177,13 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           x1: margin.left, x2: W - margin.right, y1: y(tick), y2: y(tick),
           class: tick === 0 ? 'stats-baseline' : 'stats-grid',
         }));
-        const label = svgEl('text', { x: margin.left - 6, y: y(tick) + 3.5, 'text-anchor': 'end', class: 'stats-tick' });
+        const label = svgEl('text', { x: margin.left - 8, y: y(tick) + 3.5, 'text-anchor': 'end', class: 'stats-tick' });
         label.textContent = String(tick);
         svg.append(label);
       }
 
       const band = plotW / daily.length;
-      const barW = Math.min(24, Math.max(2, band - 2)); // 2px surface gap between neighbors
+      const barW = Math.min(26, Math.max(2, band - 3));
       const peakIndex = daily.reduce((best, day, index) => day.pageviews > daily[best].pageviews ? index : best, 0);
       const tooltip = element('div', 'stats-tooltip', '');
       tooltip.hidden = true;
@@ -175,7 +202,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           : clientX - boxRect.left;
         const left = Math.max(4, Math.min(anchor - tooltip.offsetWidth / 2, boxRect.width - tooltip.offsetWidth - 4));
         tooltip.style.left = `${left}px`;
-        tooltip.style.top = `${Math.max(0, y(day.pageviews) * scale - tooltip.offsetHeight - 8)}px`;
+        tooltip.style.top = `${Math.max(0, y(day.pageviews) * scale - tooltip.offsetHeight - 10)}px`;
       };
       const hideTooltip = () => { tooltip.hidden = true; };
 
@@ -184,8 +211,8 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         if (day.pageviews > 0) {
           const top = y(day.pageviews);
           const base = y(0);
-          const r = Math.min(4, barW / 2, base - top);
-          // 4px rounded data-end, square at the baseline.
+          const r = Math.min(3, barW / 2, base - top);
+          // Slightly rounded data-end, square at the baseline.
           svg.append(svgEl('path', {
             d: `M ${x} ${base} L ${x} ${top + r} Q ${x} ${top} ${x + r} ${top} L ${x + barW - r} ${top} Q ${x + barW} ${top} ${x + barW} ${top + r} L ${x + barW} ${base} Z`,
             class: 'stats-bar',
@@ -193,7 +220,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         }
         if (index === peakIndex && day.pageviews > 0) {
           const cap = svgEl('text', {
-            x: x + barW / 2, y: y(day.pageviews) - 5, 'text-anchor': 'middle', class: 'stats-peak',
+            x: x + barW / 2, y: y(day.pageviews) - 6, 'text-anchor': 'middle', class: 'stats-peak',
           });
           cap.textContent = String(day.pageviews);
           svg.append(cap);
@@ -252,7 +279,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         box.append(element('p', 'stats-empty', '这段时间还没有访问记录。'));
         return;
       }
-      const table = element('table', 'stats-table', '');
+      const table = element('table', 'stats-table stats-pages-table', '');
       const thead = element('thead', '', '');
       const headRow = element('tr', '', '');
       for (const title of ['页面', '访问', '访客', '平均停留', '平均进度']) headRow.append(element('th', '', title));
@@ -290,8 +317,9 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         const fill = element('div', 'stats-share-fill', '');
         fill.style.width = `${(item.count / max) * 100}%`;
         track.append(fill);
+        const name = element('span', item.name === '(unknown)' ? 'stats-share-name is-muted' : 'stats-share-name', displayName(item.name));
         row.append(
-          element('span', 'stats-share-name', item.name),
+          name,
           track,
           element('span', 'stats-share-count', `${item.count} · ${Math.round((item.count / total) * 100)}%`),
         );
@@ -377,43 +405,98 @@ import BaseLayout from '../layouts/BaseLayout.astro';
   </script>
 </BaseLayout>
 
-<style>
-  .stats-page { padding-top: 2rem; }
-  .stats-page h1 { font-size: 1.9rem; font-weight: 600; letter-spacing: -.03em; margin: 0 0 .5rem; }
-  .stats-note { color: var(--muted); font: .85rem/1.7 ui-sans-serif, system-ui, sans-serif; margin: 0 0 1.8rem; }
+<style is:global>
+  /* Scoped styles would not reach nodes created by the script above, so every
+     rule is global and namespaced under .stats-page. */
+  main:has(.stats-page) { width: min(100% - 3rem, 1080px); }
 
-  .stats-gate { border: 1px solid var(--line); max-width: 26rem; padding: 1.4rem; }
-  .stats-gate label { display: block; font: .8rem ui-sans-serif, system-ui, sans-serif; margin-bottom: .6rem; }
+  .stats-page {
+    padding-top: 1.5rem;
+    color: var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+  .stats-head { margin-bottom: 2.5rem; }
+  .stats-eyebrow {
+    color: var(--accent);
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .14em;
+    margin: 0 0 .9rem;
+    text-transform: uppercase;
+  }
+  .stats-page h1 {
+    font: 600 2.6rem/1.05 ui-serif, Georgia, Cambria, "Noto Serif SC", "Songti SC", serif;
+    letter-spacing: -.035em;
+    margin: 0 0 .75rem;
+  }
+  .stats-note { color: var(--muted); font-size: .86rem; line-height: 1.7; margin: 0; max-width: 34rem; }
+
+  /* token gate */
+  .stats-gate { border-top: 1px solid var(--ink); max-width: 30rem; padding-top: 1.4rem; }
+  .stats-gate label { display: block; font-size: .78rem; letter-spacing: .04em; margin-bottom: .65rem; }
   .stats-gate-row { display: flex; gap: .6rem; }
   .stats-gate input {
     background: transparent; border: 1px solid var(--line); color: var(--ink);
-    flex: 1; font: .95rem ui-sans-serif, system-ui, sans-serif; min-width: 0; padding: .55rem .7rem;
+    flex: 1; font: .95rem ui-sans-serif, system-ui, sans-serif; min-width: 0; padding: .6rem .8rem;
+    transition: border-color .15s ease;
   }
   .stats-gate input:focus-visible { border-color: var(--accent); outline: none; }
-  .stats-gate button, .stats-ranges button, .stats-logout {
-    background: transparent; border: 1px solid var(--line); color: var(--ink); cursor: pointer;
-    font: .85rem ui-sans-serif, system-ui, sans-serif; padding: .55rem .95rem;
+  .stats-gate button {
+    background: var(--accent); border: 1px solid var(--accent); color: var(--paper); cursor: pointer;
+    font: .85rem ui-sans-serif, system-ui, sans-serif; padding: .6rem 1.1rem; transition: filter .15s ease;
   }
-  .stats-gate button[type='submit'] { background: var(--accent); border-color: var(--accent); color: var(--paper); }
-  .stats-gate button:hover, .stats-ranges button:hover, .stats-logout:hover { border-color: var(--accent); color: var(--accent); }
-  .stats-gate button[type='submit']:hover { color: var(--paper); filter: brightness(.9); }
-  .stats-error { color: #b3402e; font: .8rem ui-sans-serif, system-ui, sans-serif; margin: .7rem 0 0; }
+  .stats-gate button:hover { filter: brightness(.9); }
+  .stats-error { color: #b3402e; font-size: .8rem; margin: .75rem 0 0; }
 
-  .stats-toolbar { align-items: center; display: flex; justify-content: space-between; margin-bottom: .8rem; }
-  .stats-ranges { display: flex; gap: .5rem; }
-  .stats-ranges button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-  .stats-status { color: var(--muted); font: .8rem ui-sans-serif, system-ui, sans-serif; margin: 0 0 1.4rem; }
+  /* toolbar */
+  .stats-toolbar { align-items: center; display: flex; justify-content: space-between; margin-bottom: 1.2rem; }
+  .stats-ranges { border: 1px solid var(--line); display: inline-flex; }
+  .stats-ranges button {
+    background: transparent; border: 0; color: var(--muted); cursor: pointer;
+    font: .8rem ui-sans-serif, system-ui, sans-serif; padding: .5rem .95rem; transition: color .15s ease, background .15s ease;
+  }
+  .stats-ranges button + button { border-left: 1px solid var(--line); }
+  .stats-ranges button:hover { color: var(--ink); }
+  .stats-ranges button[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+  .stats-logout {
+    background: transparent; border: 0; color: var(--muted); cursor: pointer;
+    font: .8rem ui-sans-serif, system-ui, sans-serif; padding: .5rem 0;
+  }
+  .stats-logout:hover { color: var(--accent); }
+  .stats-status { color: var(--muted); font-size: .78rem; margin: 0 0 1.6rem; }
 
-  .stats-kpis { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 2.2rem; }
-  .stats-kpi { border: 1px solid var(--line); padding: 1rem 1.1rem; }
-  .stats-kpi-label { color: var(--muted); font: .76rem ui-sans-serif, system-ui, sans-serif; margin: 0 0 .45rem; }
-  .stats-kpi-value { font: 600 1.55rem/1.1 ui-sans-serif, system-ui, sans-serif; letter-spacing: -.02em; margin: 0; }
+  /* KPI row */
+  .stats-kpis {
+    border-bottom: 1px solid var(--line);
+    border-top: 1px solid var(--ink);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    margin-bottom: 3rem;
+  }
+  .stats-kpi { padding: 1.3rem 1.3rem 1.2rem; }
+  .stats-kpi + .stats-kpi { border-left: 1px solid var(--line); }
+  .stats-kpi:first-child { padding-left: 0; }
+  .stats-kpi-label { color: var(--muted); font-size: .74rem; letter-spacing: .06em; margin: 0 0 .55rem; }
+  .stats-kpi-value {
+    font: 600 2.1rem/1 ui-serif, Georgia, Cambria, "Noto Serif SC", "Songti SC", serif;
+    font-variant-numeric: tabular-nums; letter-spacing: -.03em; margin: 0;
+  }
+  .stats-kpi-suffix { color: var(--muted); font-size: .72rem; margin: .45rem 0 0; }
 
-  .stats-section { margin-bottom: 2.2rem; }
-  .stats-section h2 { font-size: 1.15rem; font-weight: 600; letter-spacing: -.02em; margin: 0 0 .9rem; }
-  .stats-section-note { margin: -.5rem 0 .8rem; }
-  .stats-grid { display: grid; gap: 0 2.5rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  /* sections */
+  .stats-section { margin-bottom: 3rem; }
+  .stats-section-head {
+    align-items: baseline; border-bottom: 1px solid var(--line); display: flex;
+    justify-content: space-between; margin-bottom: 1.1rem; padding-bottom: .6rem;
+  }
+  .stats-section h2 {
+    font: 600 1.05rem/1.3 ui-serif, Georgia, Cambria, "Noto Serif SC", "Songti SC", serif;
+    letter-spacing: -.01em; margin: 0;
+  }
+  .stats-hint { color: var(--muted); font-size: .72rem; margin: 0; }
+  .stats-grid { display: grid; gap: 0 2.75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
+  /* chart */
   .stats-chart { position: relative; }
   .stats-chart-svg { display: block; height: auto; width: 100%; }
   .stats-chart-svg .stats-grid { stroke: var(--line); stroke-width: 1; }
@@ -427,25 +510,56 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     display: flex; flex-direction: column; font: .75rem/1.5 ui-sans-serif, system-ui, sans-serif;
     gap: .1rem; padding: .5rem .7rem; pointer-events: none; position: absolute; white-space: nowrap; z-index: 5;
   }
-  .stats-table-view { margin-top: .8rem; }
-  .stats-table-view summary { color: var(--muted); cursor: pointer; font: .8rem ui-sans-serif, system-ui, sans-serif; }
+  .stats-tooltip[hidden] { display: none; }
+  .stats-table-view { margin-top: 1rem; }
+  .stats-table-view summary { color: var(--muted); cursor: pointer; font-size: .76rem; list-style: none; }
+  .stats-table-view summary::-webkit-details-marker { display: none; }
+  .stats-table-view summary::after { content: ' +'; }
+  .stats-table-view[open] summary::after { content: ' −'; }
+  .stats-table-view summary:hover { color: var(--accent); }
+  .stats-table-view > div { margin-top: .9rem; }
 
-  .stats-table { border-collapse: collapse; font: .84rem ui-sans-serif, system-ui, sans-serif; width: 100%; }
-  .stats-table th { color: var(--muted); font-weight: 500; padding: .45rem .6rem .45rem 0; text-align: left; }
-  .stats-table td { border-top: 1px solid var(--line); padding: .55rem .6rem .55rem 0; vertical-align: top; }
-  .stats-table th:not(:first-child), .stats-table td:not(:first-child) { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  /* tables */
+  .stats-table { border-collapse: collapse; font-size: .84rem; width: 100%; }
+  .stats-table th {
+    border-bottom: 1px solid var(--ink); color: var(--muted); font-size: .72rem; font-weight: 500;
+    letter-spacing: .05em; padding: .5rem .7rem .5rem 0; text-align: left;
+  }
+  .stats-table td {
+    border-bottom: 1px solid var(--line); padding: .65rem .7rem .65rem 0; vertical-align: top;
+  }
+  .stats-table th:not(:first-child), .stats-table td:not(:first-child) {
+    font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
+  }
+  .stats-table tbody tr:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
   .stats-path { overflow-wrap: anywhere; }
+  .stats-pages-table { table-layout: auto; }
 
-  .stats-shares { display: flex; flex-direction: column; gap: .55rem; }
-  .stats-share { align-items: center; display: grid; gap: .7rem; grid-template-columns: minmax(4.5rem, auto) 1fr auto; }
-  .stats-share-name { font: .82rem ui-sans-serif, system-ui, sans-serif; overflow-wrap: anywhere; }
-  .stats-share-track { background: color-mix(in srgb, var(--accent) 14%, var(--paper)); height: 8px; }
+  /* share lists */
+  .stats-shares { display: flex; flex-direction: column; }
+  .stats-share {
+    align-items: center; display: grid; gap: .9rem;
+    grid-template-columns: minmax(6rem, 9rem) 1fr auto; padding: .5rem 0;
+  }
+  .stats-share + .stats-share { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+  .stats-share-name { font-size: .82rem; overflow-wrap: anywhere; }
+  .stats-share-name.is-muted { color: var(--muted); }
+  .stats-share-track { background: color-mix(in srgb, var(--accent) 11%, var(--paper)); height: 6px; }
   .stats-share-fill { background: var(--accent); height: 100%; }
-  .stats-share-count { color: var(--muted); font: .78rem ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .stats-empty { color: var(--muted); font: .84rem ui-sans-serif, system-ui, sans-serif; }
+  .stats-share-count {
+    color: var(--muted); font-size: .76rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
+  }
+  .stats-empty { color: var(--muted); font-size: .84rem; margin: 0; }
 
-  @media (max-width: 500px) {
+  @media (max-width: 720px) {
+    main:has(.stats-page) { width: min(100% - 2rem, 1080px); }
+    .stats-page h1 { font-size: 2.1rem; }
     .stats-kpis { grid-template-columns: repeat(2, 1fr); }
-    .stats-share { grid-template-columns: minmax(3.5rem, auto) 1fr auto; }
+    .stats-kpi { padding: 1rem 1rem 1rem 0; }
+    .stats-kpi + .stats-kpi { border-left: 1px solid var(--line); padding-left: 1rem; }
+    .stats-kpi:nth-child(3) { border-left: 0; padding-left: 0; }
+    .stats-grid { grid-template-columns: 1fr; }
+    .stats-pages-table { display: block; overflow-x: auto; }
+    .stats-share { grid-template-columns: minmax(4rem, 7rem) 1fr auto; gap: .7rem; }
   }
 </style>
