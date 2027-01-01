@@ -97,6 +97,24 @@ TTL visitor:ips:v1
 
 运行 `npm test` 检查 IP 来源验证、IPv6、跨站拒绝、元数据清理、数据库追加、前后台计时、累计阅读进度、页面缓存恢复、配置兼容、写入失败与统计聚合 / 令牌鉴权等行为；测试使用模拟存储与页面事件，不会请求生产数据库。`npm run build` 检查博客构建。`astro dev` / `astro preview` 只提供静态站点，不运行根目录下的 Vercel API，接口需在 Vercel 部署后验证。
 
+## 文章评论
+
+每篇文章底部有评论区，通过 `api/comments.js` 读写同一套 Upstash Redis（无需额外环境变量；未配置 Redis 时页面显示"评论功能暂未启用"）。
+
+- **读取**：`GET /api/comments?slug=<文章 slug>`，返回 `{ slug, total, comments }`，评论按时间从旧到新排列，最多返回最近 100 条。
+- **发表**：`POST /api/comments`，JSON 请求体 `{ slug, name?, content, website }`。`slug` 为文章路径名（不含 `.md`），`name` 可选（默认"匿名"），`content` 1–2000 字，`website` 是隐藏的蜜罐字段，正常人不会填写。
+- **存储**：每篇文章一个 Redis List `comments:v1:<slug>`，用 `LPUSH` 追加 `{ id, at, name, content }`。评论不保存 IP；访客 IP 只用于限流，按 `comments:rate:v1:<sha256(IP)>` 计数（10 分钟 5 条，自动过期）。
+- **安全**：接口只接受同源请求；评论内容按纯文本渲染（`textContent`），不支持 HTML / Markdown，不会执行脚本。过滤控制字符，限制称呼 40 字、留言 2000 字、请求体 16 KB。
+
+删除垃圾评论可在数据库控制台执行（把 `<slug>` 换成文章路径名，`<id>` 换成评论 id）：
+
+```text
+LRANGE comments:v1:<slug> 0 99
+LREM comments:v1:<slug> 0 <完整的评论 JSON 字符串>
+```
+
+运行 `npm test` 覆盖评论接口的参数校验、同源检查、蜜罐、限流、存储失败和字段白名单。
+
 ## 部署到 Cloudflare Pages
 
 1. 将此目录初始化为 Git 仓库并推送至 GitHub。

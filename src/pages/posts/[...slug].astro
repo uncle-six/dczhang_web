@@ -12,6 +12,7 @@ export async function getStaticPaths() {
 }
 
 const { post } = Astro.props;
+const slug = post.id.replace(/\.md$/, '');
 const { Content } = await post.render();
 const formatDate = (date: Date) => date.toLocaleDateString('zh-CN', {
   year: 'numeric', month: 'long', day: 'numeric',
@@ -29,6 +30,37 @@ const formatDate = (date: Date) => date.toLocaleDateString('zh-CN', {
     </header>
     <div class="prose"><Content /></div>
   </article>
+
+  <section class="comments" id="comments" data-slug={slug} aria-labelledby="comments-title">
+    <header class="comments-head">
+      <h2 id="comments-title">评论</h2>
+      <span class="comments-count" id="comments-count" aria-live="polite"></span>
+    </header>
+    <div class="comments-list" id="comments-list">
+      <p class="comments-status" id="comments-status">正在载入评论…</p>
+    </div>
+    <form class="comments-form" id="comments-form" novalidate>
+      <div class="comments-fields">
+        <label class="comments-field comments-field-name">
+          <span>称呼（可选）</span>
+          <input type="text" name="name" maxlength="40" autocomplete="nickname" placeholder="匿名" />
+        </label>
+        <label class="comments-field comments-field-honeypot" aria-hidden="true">
+          <span>网站</span>
+          <input type="text" name="website" tabindex="-1" autocomplete="off" />
+        </label>
+      </div>
+      <label class="comments-field">
+        <span>留言</span>
+        <textarea name="content" rows="4" maxlength="2000" required placeholder="写下你的想法…"></textarea>
+      </label>
+      <div class="comments-actions">
+        <span class="comments-hint" id="comments-hint"></span>
+        <button type="submit" id="comments-submit">发表评论</button>
+      </div>
+      <p class="comments-error" id="comments-error" role="alert" hidden></p>
+    </form>
+  </section>
 
   <dialog class="image-lightbox" aria-label="图片预览">
     <button class="lightbox-close" type="button" aria-label="关闭图片预览">×</button>
@@ -71,6 +103,127 @@ const formatDate = (date: Date) => date.toLocaleDateString('zh-CN', {
     .image-lightbox { padding: 1rem; }
     .lightbox-image { height: calc(100dvh - 5rem); }
     .lightbox-close { right: .85rem; top: .85rem; }
+  }
+</style>
+
+<style is:global>
+  /* Comment nodes are created by script, so these rules are global and
+     namespaced under .comments. */
+  .comments {
+    border-top: 1px solid var(--line);
+    margin-top: 4rem;
+    max-width: 660px;
+    padding-top: 1.6rem;
+  }
+  .comments-head {
+    align-items: baseline;
+    display: flex;
+    gap: 1rem;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+  }
+  .comments-head h2 {
+    font-size: 1.3rem;
+    font-weight: 600;
+    letter-spacing: -.02em;
+    margin: 0;
+  }
+  .comments-count {
+    color: var(--muted);
+    font: .78rem ui-sans-serif, system-ui, sans-serif;
+  }
+  .comments-list { display: flex; flex-direction: column; }
+  .comment-item { border-top: 1px solid var(--line); padding: 1.1rem 0; }
+  .comment-item:first-child { border-top: 0; padding-top: .2rem; }
+  .comment-meta {
+    align-items: baseline;
+    display: flex;
+    font: .78rem ui-sans-serif, system-ui, sans-serif;
+    gap: .7rem;
+    margin: 0 0 .45rem;
+  }
+  .comment-name { color: var(--ink); font-weight: 500; }
+  .comment-meta time { color: var(--muted); }
+  .comment-content {
+    font-size: 1rem;
+    line-height: 1.85;
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .comments-status,
+  .comments-empty {
+    color: var(--muted);
+    font: .84rem ui-sans-serif, system-ui, sans-serif;
+    margin: 0 0 1rem;
+  }
+  .comments-form {
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin-top: 1.2rem;
+    padding-top: 1.4rem;
+  }
+  .comments-fields { display: flex; gap: 1rem; }
+  .comments-field {
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    font: .78rem ui-sans-serif, system-ui, sans-serif;
+    gap: .45rem;
+  }
+  .comments-field-name { flex: 1; max-width: 16rem; }
+  .comments-field input,
+  .comments-field textarea {
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font: .95rem/1.6 ui-sans-serif, system-ui, sans-serif;
+    padding: .6rem .75rem;
+    width: 100%;
+  }
+  .comments-field textarea { min-height: 6.5rem; resize: vertical; }
+  .comments-field input:focus-visible,
+  .comments-field textarea:focus-visible { border-color: var(--accent); outline: none; }
+  .comments-field-honeypot {
+    height: 1px;
+    left: -9999px;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
+  }
+  .comments-actions {
+    align-items: center;
+    display: flex;
+    gap: 1rem;
+    justify-content: space-between;
+  }
+  .comments-hint {
+    color: var(--muted);
+    font: .74rem ui-sans-serif, system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  .comments-actions button {
+    background: var(--ink);
+    border: 1px solid var(--ink);
+    color: var(--paper);
+    cursor: pointer;
+    font: .82rem ui-sans-serif, system-ui, sans-serif;
+    padding: .6rem 1.15rem;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  .comments-actions button:hover { background: var(--accent); border-color: var(--accent); }
+  .comments-actions button:disabled { cursor: default; opacity: .55; }
+  .comments-actions button:disabled:hover { background: var(--ink); border-color: var(--ink); }
+  .comments-error {
+    color: #b3402e;
+    font: .82rem ui-sans-serif, system-ui, sans-serif;
+    margin: 0;
+  }
+  @media (max-width: 600px) {
+    .comments { margin-top: 2.5rem; }
+    .comments-field-name { max-width: none; }
   }
 </style>
 
@@ -126,5 +279,143 @@ const formatDate = (date: Date) => date.toLocaleDateString('zh-CN', {
       activeImage = undefined;
       openedWithKeyboard = false;
     });
+  }
+</script>
+
+<script>
+  const root = document.querySelector<HTMLElement>('.comments');
+  if (root) {
+    const slug = root.dataset.slug ?? '';
+    const listBox = root.querySelector<HTMLElement>('#comments-list')!;
+    const countBox = root.querySelector<HTMLElement>('#comments-count')!;
+    const status = root.querySelector<HTMLElement>('#comments-status')!;
+    const form = root.querySelector<HTMLFormElement>('#comments-form')!;
+    const errorBox = root.querySelector<HTMLElement>('#comments-error')!;
+    const hint = root.querySelector<HTMLElement>('#comments-hint')!;
+    const submitButton = root.querySelector<HTMLButtonElement>('#comments-submit')!;
+    const nameInput = form.elements.namedItem('name') as HTMLInputElement;
+    const contentInput = form.elements.namedItem('content') as HTMLTextAreaElement;
+    const websiteInput = form.elements.namedItem('website') as HTMLInputElement;
+    const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+
+    const formatTime = (iso: string) => {
+      const date = new Date(iso);
+      return Number.isNaN(date.getTime()) ? '' : timeFormat.format(date);
+    };
+
+    const updateHint = () => {
+      const length = contentInput.value.length;
+      hint.textContent = length ? `${length} / 2000` : '';
+    };
+
+    const showError = (message: string) => {
+      errorBox.hidden = !message;
+      errorBox.textContent = message;
+    };
+
+    const renderComments = (comments: { id: string; at: string; name: string; content: string }[]) => {
+      listBox.replaceChildren();
+      if (!comments.length) {
+        listBox.append(Object.assign(document.createElement('p'), {
+          className: 'comments-empty',
+          textContent: '还没有评论，来写第一条吧。',
+        }));
+        return;
+      }
+      for (const comment of comments) {
+        const item = document.createElement('article');
+        item.className = 'comment-item';
+        item.id = `comment-${comment.id}`;
+
+        const meta = document.createElement('p');
+        meta.className = 'comment-meta';
+        const name = document.createElement('span');
+        name.className = 'comment-name';
+        name.textContent = comment.name || '匿名';
+        const time = document.createElement('time');
+        time.dateTime = comment.at;
+        time.textContent = formatTime(comment.at);
+        meta.append(name, time);
+
+        // Comments are user text: set with textContent, never innerHTML.
+        const body = document.createElement('p');
+        body.className = 'comment-content';
+        body.textContent = comment.content;
+
+        item.append(meta, body);
+        listBox.append(item);
+      }
+    };
+
+    const loadComments = async () => {
+      status.hidden = false;
+      status.textContent = '正在载入评论…';
+      try {
+        const response = await fetch(`/api/comments?slug=${encodeURIComponent(slug)}`, { cache: 'no-store' });
+        if (!response.ok) {
+          status.textContent = response.status === 503
+            ? '评论功能暂未启用。'
+            : '评论暂时无法载入。';
+          return;
+        }
+        const data = await response.json();
+        status.hidden = true;
+        renderComments(Array.isArray(data.comments) ? data.comments : []);
+        countBox.textContent = data.total ? `共 ${data.total} 条` : '';
+      } catch {
+        status.textContent = '网络错误，评论区暂时无法载入。';
+      }
+    };
+
+    contentInput.addEventListener('input', () => { updateHint(); if (!errorBox.hidden) showError(''); });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      showError('');
+      const content = contentInput.value.trim();
+      if (!content) {
+        showError('写点什么再发表吧。');
+        contentInput.focus();
+        return;
+      }
+      submitButton.disabled = true;
+      submitButton.textContent = '正在发表…';
+      try {
+        const response = await fetch('/api/comments', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'omit',
+          cache: 'no-store',
+          body: JSON.stringify({
+            slug,
+            name: nameInput.value,
+            content,
+            website: websiteInput.value,
+          }),
+        });
+        if (response.status === 429) {
+          showError('发表太频繁了，请稍后再试。');
+          return;
+        }
+        if (response.status === 400) {
+          showError('内容不符合要求：留言 1–2000 字，称呼不超过 40 字。');
+          return;
+        }
+        if (!response.ok) {
+          showError('评论暂时无法提交，请稍后再试。');
+          return;
+        }
+        form.reset();
+        updateHint();
+        await loadComments();
+      } catch {
+        showError('网络错误，评论没有发出去。');
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = '发表评论';
+      }
+    });
+
+    void loadComments();
   }
 </script>
